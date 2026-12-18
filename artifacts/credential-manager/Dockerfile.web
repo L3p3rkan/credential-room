@@ -1,0 +1,12 @@
+FROM node:24-slim AS build
+
+RUN corepack enable && corepack prepare pnpm@10.26.1 --activate
+WORKDIR /workspace
+COPY . .
+RUN pnpm install --frozen-lockfile
+RUN PORT=21005 BASE_PATH=/ pnpm --filter @workspace/credential-manager run build
+
+FROM nginx:1.27-alpine
+COPY artifacts/credential-manager/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /workspace/artifacts/credential-manager/dist/public /usr/share/nginx/html
+EXPOSE 80

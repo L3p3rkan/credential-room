@@ -1,0 +1,1 @@
+- [Archiver v8 API](archiver-v8-api.md) — use its ESM archive classes; older factory examples do not match the installed package.

@@ -1,0 +1,16 @@
+.git
+.replit
+.replit*
+**/node_modules
+**/dist
+**/build
+**/.tsbuildinfo
+**/.env
+**/.env.*
+!**/.env.example
+**/uploads
+**/data
+.agents
+.local
+.cache
+generated-artifacts

@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "Credential Manager"
+description = "A self-hosted credential manager for organizing people, storing PDF credentials, setting validity periods, and tracking expiration status."
+version = "1.0.0"
+id = "artifacts/credential-manager"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 21005
+
+[services.development]
+run = "pnpm --filter @workspace/credential-manager run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/credential-manager", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/credential-manager/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "21005"
+BASE_PATH = "/"

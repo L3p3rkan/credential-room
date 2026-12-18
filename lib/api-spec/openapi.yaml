@@ -1,0 +1,591 @@
+openapi: 3.1.0
+info:
+  # Do not change the title, if the title changes, the import paths will be broken
+  title: Api
+  version: 0.1.0
+  description: API specification
+servers:
+  - url: /api
+    description: Base API path
+tags:
+  - name: health
+    description: Health operations
+  - name: auth
+    description: Shared administrator access
+  - name: people
+    description: People and credential records
+  - name: credentials
+    description: Credential documents
+  - name: settings
+    description: Email reminder settings
+paths:
+  /healthz:
+    get:
+      operationId: healthCheck
+      tags: [health]
+      summary: Health check
+      description: Returns server health status
+      responses:
+        "200":
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+  /auth/login:
+    post:
+      operationId: login
+      tags: [auth]
+      summary: Sign in as administrator
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginInput"
+      responses:
+        "200":
+          description: Signed in
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthStatus"
+        "401":
+          description: Incorrect password
+  /auth/me:
+    get:
+      operationId: getAuthStatus
+      tags: [auth]
+      summary: Check administrator session
+      responses:
+        "200":
+          description: Session status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthStatus"
+  /auth/logout:
+    post:
+      operationId: logout
+      tags: [auth]
+      summary: Sign out
+      responses:
+        "200":
+          description: Signed out
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthStatus"
+  /overview:
+    get:
+      operationId: getOverview
+      tags: [people]
+      summary: Get credential status totals
+      responses:
+        "200":
+          description: Dashboard totals
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Overview"
+  /people:
+    get:
+      operationId: listPeople
+      tags: [people]
+      summary: List people and their overall credential status
+      responses:
+        "200":
+          description: People
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Person"
+    post:
+      operationId: createPerson
+      tags: [people]
+      summary: Add a person
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PersonInput"
+      responses:
+        "201":
+          description: Person created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Person"
+  /people/{id}:
+    get:
+      operationId: getPerson
+      tags: [people]
+      summary: Get one person
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Person
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Person"
+        "404":
+          description: Person not found
+    patch:
+      operationId: updatePerson
+      tags: [people]
+      summary: Update person details
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PersonInput"
+      responses:
+        "200":
+          description: Person updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Person"
+        "404":
+          description: Person not found
+    delete:
+      operationId: deletePerson
+      tags: [people]
+      summary: Delete a person and credentials
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "204":
+          description: Person deleted
+        "404":
+          description: Person not found
+  /people/{id}/credentials:
+    get:
+      operationId: listCredentials
+      tags: [credentials]
+      summary: List a person's credentials
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Credentials
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Credential"
+    post:
+      operationId: createCredential
+      tags: [credentials]
+      summary: Add a credential record
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CredentialInput"
+      responses:
+        "201":
+          description: Credential created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Credential"
+        "404":
+          description: Person not found
+  /people/{id}/credentials/order:
+    put:
+      operationId: reorderPersonCredentials
+      tags: [credentials]
+      summary: Save a person's credential order
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CredentialOrderInput"
+      responses:
+        "204":
+          description: Credential order saved
+        "400":
+          description: Invalid order or credentials that do not belong to this person
+        "404":
+          description: Person not found
+  /people/{id}/credential-file-history:
+    get:
+      operationId: listCredentialFileHistory
+      tags: [credentials]
+      summary: List a person's credential PDF changes
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Credential PDF change history
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CredentialFileHistoryEntry"
+        "404":
+          description: Person not found
+  /exports/credential-pdfs:
+    post:
+      operationId: exportCredentialPdfs
+      tags: [credentials]
+      summary: Download one combined credential PDF per selected person
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CredentialPdfExportInput"
+      responses:
+        "200":
+          description: ZIP archive containing one combined PDF per selected person
+          content:
+            application/zip:
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: Invalid export selection
+        "404":
+          description: One or more selected people no longer exist
+        "422":
+          description: Selected credentials have missing or unreadable PDF files
+  /credentials/{id}:
+    delete:
+      operationId: deleteCredential
+      tags: [credentials]
+      summary: Delete a credential and its PDF
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "204":
+          description: Credential deleted
+        "404":
+          description: Credential not found
+  /credentials/{id}/file:
+    put:
+      operationId: uploadCredentialFile
+      tags: [credentials]
+      summary: Upload the PDF for a credential
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/pdf:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "204":
+          description: PDF saved
+        "400":
+          description: Invalid PDF file
+        "404":
+          description: Credential not found
+    get:
+      operationId: getCredentialFile
+      tags: [credentials]
+      summary: Open the credential PDF
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: PDF document
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        "404":
+          description: PDF not found
+    delete:
+      operationId: deleteCredentialFile
+      tags: [credentials]
+      summary: Remove the PDF attached to a credential
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "204":
+          description: PDF removed
+        "404":
+          description: Credential not found
+  /settings/email:
+    get:
+      operationId: getEmailSettings
+      tags: [settings]
+      summary: Get expiration email templates and delivery status
+      responses:
+        "200":
+          description: Email templates and deployment configuration
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmailSettings"
+    put:
+      operationId: updateEmailSettings
+      tags: [settings]
+      summary: Update expiration email templates
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmailTemplateSettingsInput"
+      responses:
+        "200":
+          description: Updated email templates
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmailSettings"
+        "400":
+          description: Invalid email template settings
+  /settings/email/reminders:
+    get:
+      operationId: listEmailReminderDeliveries
+      tags: [settings]
+      summary: List recent expiration email delivery attempts
+      responses:
+        "200":
+          description: Recent delivery attempts
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/EmailReminderDelivery"
+components:
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+  schemas:
+    HealthStatus:
+      type: object
+      properties:
+        status:
+          type: string
+      required:
+        - status
+    LoginInput:
+      type: object
+      properties:
+        password:
+          type: string
+          minLength: 1
+      required: [password]
+    AuthStatus:
+      type: object
+      properties:
+        authenticated:
+          type: boolean
+      required: [authenticated]
+    PersonInput:
+      type: object
+      properties:
+        firstName:
+          type: string
+          minLength: 1
+        lastName:
+          type: string
+          minLength: 1
+        email:
+          type: ["string", "null"]
+        position:
+          type: ["string", "null"]
+      required: [firstName, lastName]
+    Person:
+      allOf:
+        - $ref: "#/components/schemas/PersonInput"
+        - type: object
+          properties:
+            id:
+              type: integer
+            status:
+              type: string
+              enum: [valid, expiring, expired, none]
+            credentialCount:
+              type: integer
+            soonestExpiry:
+              type: ["string", "null"]
+          required: [id, status, credentialCount, soonestExpiry]
+    CredentialInput:
+      type: object
+      properties:
+        title:
+          type: string
+          minLength: 1
+        issuedDate:
+          type: string
+          format: date
+        validForYears:
+          type: number
+          minimum: 0.1
+          maximum: 100
+      required: [title, issuedDate, validForYears]
+    Credential:
+      allOf:
+        - $ref: "#/components/schemas/CredentialInput"
+        - type: object
+          properties:
+            id:
+              type: integer
+            personId:
+              type: integer
+            expiresOn:
+              type: string
+              format: date
+            status:
+              type: string
+              enum: [valid, expiring, expired]
+            fileName:
+              type: ["string", "null"]
+          required: [id, personId, expiresOn, status, fileName]
+    CredentialFileHistoryEntry:
+      type: object
+      properties:
+        id:
+          type: integer
+        personId:
+          type: integer
+        credentialId:
+          type: ["integer", "null"]
+        credentialTitle:
+          type: string
+        action:
+          type: string
+          enum: [added, replaced, removed]
+        fileName:
+          type: string
+        changedAt:
+          type: string
+          format: date-time
+      required: [id, personId, credentialId, credentialTitle, action, fileName, changedAt]
+    CredentialPdfExportInput:
+      type: object
+      properties:
+        personIds:
+          type: array
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+          items:
+            type: integer
+            minimum: 1
+      required: [personIds]
+    CredentialOrderInput:
+      type: object
+      properties:
+        credentialIds:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            type: integer
+            minimum: 1
+      required: [credentialIds]
+    EmailTemplateSettingsInput:
+      type: object
+      properties:
+        expiringSubject:
+          type: string
+          minLength: 1
+          maxLength: 200
+        expiringBody:
+          type: string
+          minLength: 1
+          maxLength: 12000
+        expiredSubject:
+          type: string
+          minLength: 1
+          maxLength: 200
+        expiredBody:
+          type: string
+          minLength: 1
+          maxLength: 12000
+      required: [expiringSubject, expiringBody, expiredSubject, expiredBody]
+    EmailSettings:
+      allOf:
+        - $ref: "#/components/schemas/EmailTemplateSettingsInput"
+        - type: object
+          properties:
+            smtpConfigured:
+              type: boolean
+            schedulerEnabled:
+              type: boolean
+          required: [smtpConfigured, schedulerEnabled]
+    EmailReminderDelivery:
+      type: object
+      properties:
+        id:
+          type: integer
+        personName:
+          type: string
+        credentialTitle:
+          type: string
+        stage:
+          type: string
+          enum: [expiring, expired]
+        expiresOn:
+          type: string
+          format: date
+        state:
+          type: string
+          enum: [sending, sent, failed]
+        attempts:
+          type: integer
+        lastError:
+          type: ["string", "null"]
+        sentAt:
+          type: ["string", "null"]
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - personName
+        - credentialTitle
+        - stage
+        - expiresOn
+        - state
+        - attempts
+        - lastError
+        - sentAt
+        - updatedAt
+    Overview:
+      type: object
+      properties:
+        people:
+          type: integer
+        credentials:
+          type: integer
+        valid:
+          type: integer
+        expiring:
+          type: integer
+        expired:
+          type: integer
+      required: [people, credentials, valid, expiring, expired]
+
