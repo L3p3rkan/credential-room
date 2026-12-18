@@ -15,9 +15,7 @@ services:
       retries: 20
 
   api:
-    build:
-      context: ../..
-      dockerfile: artifacts/credential-manager/Dockerfile.api
+    image: "${CREDENTIALROOM_IMAGE_PREFIX:?Set CREDENTIALROOM_IMAGE_PREFIX in .env}-api:${CREDENTIALROOM_VERSION:-latest}"
     restart: unless-stopped
     depends_on:
       database:
@@ -50,9 +48,7 @@ services:
       start_period: 30s
 
   reminder-worker:
-    build:
-      context: ../..
-      dockerfile: artifacts/credential-manager/Dockerfile.api
+    image: "${CREDENTIALROOM_IMAGE_PREFIX:?Set CREDENTIALROOM_IMAGE_PREFIX in .env}-api:${CREDENTIALROOM_VERSION:-latest}"
     restart: unless-stopped
     depends_on:
       api:
@@ -71,9 +67,7 @@ services:
       SMTP_FROM: ${SMTP_FROM:-}
 
   web:
-    build:
-      context: ../..
-      dockerfile: artifacts/credential-manager/Dockerfile.web
+    image: "${CREDENTIALROOM_IMAGE_PREFIX:?Set CREDENTIALROOM_IMAGE_PREFIX in .env}-web:${CREDENTIALROOM_VERSION:-latest}"
     restart: unless-stopped
     depends_on:
       api:
