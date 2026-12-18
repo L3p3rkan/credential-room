@@ -141,6 +141,20 @@ export type EmailSettings = EmailTemplateSettingsInput & {
   schedulerEnabled: boolean;
 };
 
+export interface EmailReminderRunResult {
+  smtpConfigured: boolean;
+  /** @minimum 0 */
+  considered: number;
+  /** @minimum 0 */
+  sent: number;
+  /** @minimum 0 */
+  failed: number;
+  /** @minimum 0 */
+  skippedWithoutEmail: number;
+  /** @minimum 0 */
+  skippedAlreadyHandled: number;
+}
+
 export type EmailReminderDeliveryStage = typeof EmailReminderDeliveryStage[keyof typeof EmailReminderDeliveryStage];
 
 

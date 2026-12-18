@@ -5,13 +5,14 @@ import {
   useGetAuthStatus, useGetCredentialFile, useGetOverview, useGetPerson,
   useListCredentialFileHistory, useListCredentials, useListPeople, useLogin, useLogout, useUpdatePerson,
   useUploadCredentialFile, useDeleteCredentialFile, useExportCredentialPdfs, useReorderPersonCredentials,
-  useGetEmailSettings, useUpdateEmailSettings, useListEmailReminderDeliveries,
+  useGetEmailSettings, useUpdateEmailSettings, useListEmailReminderDeliveries, useRunEmailReminderCheck,
   getGetEmailSettingsQueryKey,
+  getListEmailReminderDeliveriesQueryKey,
   getGetAuthStatusQueryKey, getGetOverviewQueryKey,
   getListPeopleQueryKey, getGetPersonQueryKey, getListCredentialsQueryKey, getGetCredentialFileQueryKey,
   getListCredentialFileHistoryQueryKey,
 } from '@workspace/api-client-react';
-import type { Credential, CredentialFileHistoryEntry, Person, PersonInput, CredentialInput, EmailTemplateSettingsInput, EmailReminderDelivery } from '@workspace/api-client-react';
+import type { Credential, CredentialFileHistoryEntry, Person, PersonInput, CredentialInput, EmailTemplateSettingsInput, EmailReminderDelivery, EmailReminderRunResult } from '@workspace/api-client-react';
 import { Link, Route, Router as WouterRouter, Switch, useLocation, useParams } from 'wouter';
 import {
   ArrowDown, ArrowDownLeft, ArrowLeft, ArrowRight, ArrowUp, BadgeCheck, BriefcaseBusiness, CalendarDays, Download,
@@ -23,6 +24,7 @@ import { ErrorBoundary } from '@/components/error-boundary';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { toast } from '@/hooks/use-toast';
+import { extractCredentialDetailsFromPdf } from '@/lib/credential-recognition';
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, staleTime: 20_000, refetchOnWindowFocus: true } },
@@ -148,104 +150,61 @@ function PersonModal({ person, onClose }: { person?: Person; onClose: () => void
     </form></Modal>;
 }
 
-function normalizeCandidateDate(raw: string): string | null {
-  const months: Record<string, string> = {
-    jan: '01', january: '01', feb: '02', february: '02', mar: '03', march: '03',
-    apr: '04', april: '04', may: '05', jun: '06', june: '06', jul: '07',
-    july: '07', aug: '08', august: '08', sep: '09', sept: '09', september: '09',
-    oct: '10', october: '10', nov: '11', november: '11', dec: '12', december: '12',
-  };
-  let year = ''; let month = ''; let day = '';
-  const numeric = raw.match(/\b(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})\b|\b(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})\b/);
-  if (numeric) {
-    if (numeric[1]) [, year, month, day] = numeric;
-    else { day = numeric[4]; month = numeric[5]; year = numeric[6]; }
-  } else {
-    const named = raw.match(/\b(\d{1,2})\s+([A-Za-z]+),?\s+(20\d{2})\b|\b([A-Za-z]+)\s+(\d{1,2}),?\s+(20\d{2})\b/i);
-    if (!named) return null;
-    if (named[1]) { day = named[1]; month = months[named[2].toLowerCase()]; year = named[3]; }
-    else { month = months[named[4].toLowerCase()]; day = named[5]; year = named[6]; }
-  }
-  if (!year || !month || !day) return null;
-  const normalized = `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
-  const parsed = new Date(`${normalized}T00:00:00Z`);
-  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === normalized ? normalized : null;
-}
-
-function findCandidateDate(text: string): string | null {
-  const match = text.match(/\b(?:20\d{2}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]20\d{2}|\d{1,2}\s+[A-Za-z]+\s+20\d{2}|[A-Za-z]+\s+\d{1,2},?\s+20\d{2})\b/);
-  return match ? normalizeCandidateDate(match[0]) : null;
-}
-
-async function extractDateFromPdf(file: File): Promise<string | null> {
-  const [pdfjs, { default: pdfWorkerUrl }] = await Promise.all([
-    import('pdfjs-dist'),
-    import('pdfjs-dist/build/pdf.worker.min.mjs?url'),
-  ]);
-  pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
-  const loadingTask = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) });
-  const pdfDocument = await loadingTask.promise;
-  try {
-    const pageCount = Math.min(pdfDocument.numPages, 4);
-    const pageTexts: string[] = [];
-    for (let pageNumber = 1; pageNumber <= pageCount; pageNumber += 1) {
-      const page = await pdfDocument.getPage(pageNumber);
-      const content = await page.getTextContent();
-      pageTexts.push(content.items.map((item) => 'str' in item ? item.str : '').join(' '));
-    }
-    const textDate = findCandidateDate(pageTexts.join(' '));
-    if (textDate) return textDate;
-
-    const [{ createWorker }, { default: tesseractWorkerUrl }] = await Promise.all([
-      import('tesseract.js'),
-      import('tesseract.js/dist/worker.min.js?url'),
-    ]);
-    const worker = await createWorker('eng', 1, { workerPath: tesseractWorkerUrl, logger: () => undefined });
-    try {
-      for (let pageNumber = 1; pageNumber <= Math.min(pdfDocument.numPages, 2); pageNumber += 1) {
-        const page = await pdfDocument.getPage(pageNumber);
-        const viewport = page.getViewport({ scale: 1.7 });
-        const canvas = window.document.createElement('canvas');
-        const context = canvas.getContext('2d');
-        if (!context) continue;
-        canvas.width = Math.ceil(viewport.width);
-        canvas.height = Math.ceil(viewport.height);
-        await page.render({ canvas, canvasContext: context, viewport }).promise;
-        const result = await worker.recognize(canvas);
-        canvas.width = 0;
-        canvas.height = 0;
-        const found = findCandidateDate(result.data.text);
-        if (found) return found;
-      }
-      return null;
-    } finally {
-      await worker.terminate();
-    }
-  } finally {
-    await loadingTask.destroy();
-  }
-}
-
 function CredentialModal({ personId, onClose }: { personId: number; onClose: () => void }) {
   const create = useCreateCredential(); const upload = useUploadCredentialFile(); const qc = useQueryClient();
   const inputRef = useRef<HTMLInputElement>(null);
+  const automaticTitle = useRef('');
+  const automaticIssueDate = useRef('');
   const [title, setTitle] = useState(''); const [issuedDate, setIssuedDate] = useState('');
-  const [validForYears, setValidForYears] = useState('3');
-  const [fileName, setFileName] = useState(''); const [dateNotice, setDateNotice] = useState('');
-  const [candidate, setCandidate] = useState(''); const [error, setError] = useState('');
+  const [validForYears, setValidForYears] = useState('');
+  const [fileName, setFileName] = useState(''); const [recognitionNotice, setRecognitionNotice] = useState('');
+  const [candidateTitle, setCandidateTitle] = useState(''); const [candidateDate, setCandidateDate] = useState('');
+  const [error, setError] = useState('');
   const [working, setWorking] = useState(false);
   const [reading, setReading] = useState(false);
   const [createdId, setCreatedId] = useState<number | null>(null);
   async function selectFile(file?: File) {
     if (!file) return;
-    if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) { setError('Choose a PDF document.'); setFileName(''); setIssuedDate(''); setDateNotice(''); return; }
-    setError(''); setReading(true); setFileName(file.name); setCandidate(''); setDateNotice('Reading this PDF in your browser. Scanned files may download OCR resources on first use; your PDF is not sent until you save.');
+    if (automaticTitle.current && title === automaticTitle.current) setTitle('');
+    if (automaticIssueDate.current && issuedDate === automaticIssueDate.current) setIssuedDate('');
+    automaticTitle.current = '';
+    automaticIssueDate.current = '';
+    setCandidateTitle('');
+    setCandidateDate('');
+    setRecognitionNotice('');
+    if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+      setError('Choose a PDF document.');
+      setFileName('');
+      setRecognitionNotice('Only PDF documents can be selected. You can enter the title and issue date manually.');
+      return;
+    }
+    setError('');
+    setReading(true);
+    setFileName(file.name);
+    setRecognitionNotice('Reading the PDF in this browser. Scanned files may take longer while OCR checks the page; the PDF is not uploaded until you save.');
     try {
-      const found = await extractDateFromPdf(file);
-      if (found) { setCandidate(found); setIssuedDate(found); setDateNotice('A date was found in PDF text or a browser-based scan. Confirm or adjust it below before saving.'); }
-      else { setCandidate(''); setDateNotice('No issue date was identified. Enter the date shown on the credential and confirm it below.'); }
+      const found = await extractCredentialDetailsFromPdf(file);
+      if (found.title) {
+        setTitle(found.title);
+        setCandidateTitle(found.title);
+        automaticTitle.current = found.title;
+      }
+      if (found.issueDate) {
+        setIssuedDate(found.issueDate);
+        setCandidateDate(found.issueDate);
+        automaticIssueDate.current = found.issueDate;
+      }
+      if (found.ocrUnavailable) {
+        setRecognitionNotice('Browser text recognition could not finish. Any suggested values are shown below; enter or correct the title and issue date manually as needed.');
+      } else if (found.title && found.issueDate) {
+        setRecognitionNotice('Suggested values were found in the PDF. Check or correct both fields above before saving. Set the validity period yourself.');
+      } else if (found.title || found.issueDate) {
+        setRecognitionNotice('Some details were recognized. Review the suggested value and enter any missing title or issue date manually. Set the validity period yourself.');
+      } else {
+        setRecognitionNotice('No title or issue date was recognized. Enter both manually; this does not prevent saving the credential.');
+      }
     } catch {
-      setCandidate(''); setDateNotice('The PDF could not be read automatically. Enter the issue date shown on the document and confirm it below.');
+      setRecognitionNotice('The PDF could not be read automatically. Enter the title and issue date manually; this does not prevent saving.');
     } finally {
       setReading(false);
     }
@@ -287,10 +246,10 @@ function CredentialModal({ personId, onClose }: { personId: number; onClose: () 
     });
   }
   return <Modal title="Add a qualification" eyebrow="NEW CREDENTIAL RECORD" onClose={onClose} testId="dialog-credential">
-    <form className="modal-form" onSubmit={submit}><div className="field"><label htmlFor="credentialTitle">Qualification title</label><input id="credentialTitle" required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. First Aid at Work" data-testid="input-credential-title" /></div>
-      <div className="form-grid date-validity"><div className="field"><label htmlFor="issuedDate">Issue date</label><input id="issuedDate" required type="date" value={issuedDate} onChange={(e) => setIssuedDate(e.target.value)} data-testid="input-issued-date" /></div><div className="field"><label htmlFor="validForYears">Valid for</label><div className="unit-input"><input id="validForYears" required type="number" min=".1" max="100" step=".1" value={validForYears} onChange={(e) => setValidForYears(e.target.value)} data-testid="input-validity-years" /><span>years</span></div></div></div>
-      <div className="field"><label>Qualification PDF <span>REQUIRED</span></label><button type="button" className={`upload-zone ${fileName ? 'upload-selected' : ''}`} onClick={() => inputRef.current?.click()} data-testid="button-choose-pdf"><span className="upload-icon">{fileName ? <FileText size={20} /> : <Upload size={20} />}</span><span><b>{fileName || 'Choose a PDF to attach'}</b><small>{reading ? 'Reading pages locally and looking for an issue date' : fileName ? 'PDF selected · it stays in this browser until upload' : 'PDF only · issue-date assistance runs in your browser'}</small></span><ChevronDown size={16} /></button><input ref={inputRef} type="file" accept="application/pdf,.pdf" className="visually-hidden" onChange={(e) => { void selectFile(e.target.files?.[0]); }} data-testid="input-credential-pdf" /></div>
-      {dateNotice && <div className="date-confirmation" role="status" data-testid="text-date-assistance"><div className="date-confirm-icon"><CalendarDays size={16} /></div><div><strong>{candidate ? `Suggested issue date: ${candidate}` : 'Please confirm the issue date'}</strong><p>{dateNotice}</p><small>Review the date above before saving this record.</small></div></div>}
+    <form className="modal-form" onSubmit={submit} aria-busy={reading}><div className="field"><label htmlFor="credentialTitle">Qualification title</label><input id="credentialTitle" required disabled={reading} value={title} onChange={(e) => { setTitle(e.target.value); automaticTitle.current = ''; }} placeholder="e.g. First Aid at Work" data-testid="input-credential-title" /></div>
+      <div className="form-grid date-validity"><div className="field"><label htmlFor="issuedDate">Issue date</label><input id="issuedDate" required disabled={reading} type="date" value={issuedDate} onChange={(e) => { setIssuedDate(e.target.value); automaticIssueDate.current = ''; }} data-testid="input-issued-date" /></div><div className="field"><label htmlFor="validForYears">Valid for <span>ADMIN ENTERS</span></label><div className="unit-input"><input id="validForYears" required type="number" min=".1" max="100" step=".1" value={validForYears} onChange={(e) => setValidForYears(e.target.value)} placeholder="Enter years" data-testid="input-validity-years" /><span>years</span></div></div></div>
+      <div className="field"><label>Qualification PDF <span>REQUIRED</span></label><button type="button" className={`upload-zone ${fileName ? 'upload-selected' : ''}`} disabled={reading} onClick={() => inputRef.current?.click()} data-testid="button-choose-pdf"><span className="upload-icon">{fileName ? <FileText size={20} /> : <Upload size={20} />}</span><span><b>{fileName || 'Choose a PDF to attach'}</b><small>{reading ? 'Reading title and issue date in this browser' : fileName ? 'PDF selected · it stays in this browser until upload' : 'PDF only · title and issue date read in this browser'}</small></span><ChevronDown size={16} /></button><input ref={inputRef} type="file" accept="application/pdf,.pdf" className="visually-hidden" disabled={reading} onChange={(e) => { void selectFile(e.target.files?.[0]); }} data-testid="input-credential-pdf" /></div>
+      {recognitionNotice && <div className="date-confirmation recognition-confirmation" role="status" data-testid="text-date-assistance"><div className="date-confirm-icon"><CalendarDays size={16} /></div><div><strong>{candidateTitle || candidateDate ? 'Review recognized details' : 'Manual entry is available'}</strong><p>{recognitionNotice}</p>{(candidateTitle || candidateDate) && <ul className="recognition-suggestions">{candidateTitle && <li>Suggested title: <b>{candidateTitle}</b></li>}{candidateDate && <li>Suggested issue date: <b>{candidateDate}</b></li>}</ul>}<small>Correct the title and date above as needed. Validity is always entered by the administrator.</small></div></div>}
       {error && <p className="form-error" role="alert" data-testid="text-credential-error">{error}</p>}
        <div className="modal-actions"><button type="button" className="button button-quiet" onClick={onClose} data-testid="button-cancel-credential">Cancel</button><button className="button button-primary" disabled={working || reading || (!createdId && (!title.trim() || !issuedDate || !validForYears || !fileName))} data-testid="button-save-credential">{working || reading ? <LoaderCircle className="spin" size={16} /> : <Check size={16} />}{reading ? 'Reading PDF' : createdId ? 'Retry PDF upload' : 'Save credential'}</button></div>
     </form></Modal>;
@@ -586,15 +545,30 @@ function DeliveryState({ delivery }: { delivery: EmailReminderDelivery }) {
   </span>;
 }
 
+function formatReminderRunSummary(result: EmailReminderRunResult) {
+  const checkedLabel = result.considered === 1 ? 'due credential checked' : 'due credentials checked';
+  return [
+    `${result.considered} ${checkedLabel}`,
+    `${result.sent} sent`,
+    `${result.failed} failed`,
+    `${result.skippedWithoutEmail} skipped without an email address`,
+    `${result.skippedAlreadyHandled} already handled`,
+  ].join(' · ');
+}
+
 function EmailSettingsPage() {
   const settings = useGetEmailSettings();
   const deliveries = useListEmailReminderDeliveries();
   const update = useUpdateEmailSettings();
+  const manualRun = useRunEmailReminderCheck();
   const qc = useQueryClient();
   const [form, setForm] = useState<EmailTemplateSettingsInput>({
     expiringSubject: '', expiringBody: '', expiredSubject: '', expiredBody: '',
   });
   const [saveError, setSaveError] = useState('');
+  const [confirmManualRun, setConfirmManualRun] = useState(false);
+  const [manualRunError, setManualRunError] = useState('');
+  const [manualRunResult, setManualRunResult] = useState<EmailReminderRunResult | null>(null);
   useEffect(() => {
     if (!settings.data) return;
     setForm({
@@ -620,6 +594,28 @@ function EmailSettingsPage() {
         await qc.invalidateQueries({ queryKey: getGetEmailSettingsQueryKey() });
       },
       onError: () => setSaveError('The reminder templates could not be saved. Please try again.'),
+    });
+  }
+
+  function openManualRunConfirmation() {
+    setManualRunError('');
+    setManualRunResult(null);
+    setConfirmManualRun(true);
+  }
+
+  function runManualCheck() {
+    setManualRunError('');
+    manualRun.mutate(undefined, {
+      onSuccess: async (result) => {
+        setConfirmManualRun(false);
+        if (!result.smtpConfigured) {
+          setManualRunError('SMTP is not configured. No reminder emails were sent.');
+          return;
+        }
+        setManualRunResult(result);
+        await qc.invalidateQueries({ queryKey: getListEmailReminderDeliveriesQueryKey() });
+      },
+      onError: () => setManualRunError('The reminder check could not finish. Please try again.'),
     });
   }
 
@@ -653,6 +649,30 @@ function EmailSettingsPage() {
         <strong>Unraid setup</strong>
         <p>Set SMTP_HOST, SMTP_PORT, SMTP_FROM, and SMTP_SECURE in the stack's .env file. Add SMTP_USER and SMTP_PASSWORD if your server requires sign-in, then rebuild the stack. Scheduled reminders run in Unraid; Replit Preview does not run the email worker.</p>
       </aside>
+
+      <section className="manual-run-panel" aria-labelledby="manual-run-title" data-testid="panel-manual-reminders">
+        <div className="manual-run-copy">
+          <span className="eyebrow">ON-DEMAND CHECK</span>
+          <h2 id="manual-run-title">Check and send reminders now</h2>
+          <p>Review the saved issue dates and validity periods, then send unsent warning or expired notices to people with email addresses.</p>
+          {!settings.data.smtpConfigured && <p className="manual-run-unavailable" data-testid="text-manual-run-unavailable">Configure SMTP in Unraid to enable manual sending.</p>}
+        </div>
+        <button
+          className="button button-primary manual-run-button"
+          type="button"
+          disabled={!settings.data.smtpConfigured || manualRun.isPending}
+          onClick={openManualRunConfirmation}
+          data-testid="button-open-manual-reminder-check"
+        >
+          {manualRun.isPending ? <LoaderCircle size={16} className="spin" /> : <Send size={16} />}
+          {manualRun.isPending ? 'Checking reminders' : 'Send reminders now'}
+        </button>
+      </section>
+      {manualRunResult && <div className={`manual-run-result ${manualRunResult.failed > 0 ? 'manual-run-result-warning' : ''}`} role={manualRunResult.failed > 0 ? 'alert' : 'status'} data-testid="text-manual-run-result">
+        <strong>{manualRunResult.failed > 0 ? 'Reminder check finished with delivery failures' : 'Reminder check finished'}</strong>
+        <p>{formatReminderRunSummary(manualRunResult)}</p>
+      </div>}
+      {manualRunError && !confirmManualRun && <p className="form-error manual-run-error" role="alert" data-testid="text-manual-run-error">{manualRunError}</p>}
 
       <section className="email-panel template-panel" aria-labelledby="template-title">
         <header className="email-panel-heading">
@@ -700,6 +720,25 @@ function EmailSettingsPage() {
           </div>}
       </section>
     </>}
+    {confirmManualRun && <Modal
+      title="Send eligible reminders now?"
+      eyebrow="MANUAL REMINDER CHECK"
+      onClose={() => { if (!manualRun.isPending) setConfirmManualRun(false); }}
+      testId="dialog-manual-reminder-check"
+    >
+      <div className="manual-run-confirmation">
+        <p>This checks every saved credential against its current issue date and validity period. People with eligible warning or expired credentials may receive an email now.</p>
+        <p>Successfully delivered notices for the same credential and stage will not be sent again. Failed notices can be retried.</p>
+        {manualRunError && <p className="form-error" role="alert" data-testid="text-manual-run-confirm-error">{manualRunError}</p>}
+        <div className="modal-actions">
+          <button className="button button-quiet" type="button" disabled={manualRun.isPending} onClick={() => setConfirmManualRun(false)} data-testid="button-cancel-manual-reminder-check">Cancel</button>
+          <button className="button button-primary" type="button" disabled={manualRun.isPending} onClick={runManualCheck} data-testid="button-confirm-manual-reminder-check">
+            {manualRun.isPending ? <LoaderCircle size={16} className="spin" /> : <Send size={16} />}
+            {manualRun.isPending ? 'Checking reminders' : 'Confirm and send'}
+          </button>
+        </div>
+      </div>
+    </Modal>}
   </div></RecordShell>;
 }
 

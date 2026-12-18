@@ -372,6 +372,18 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/EmailReminderDelivery"
+  /settings/email/run:
+    post:
+      operationId: runEmailReminderCheck
+      tags: [settings]
+      summary: Check credentials and send pending reminder emails
+      responses:
+        "200":
+          description: Reminder check results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmailReminderRunResult"
 components:
   parameters:
     Id:
@@ -535,6 +547,33 @@ components:
             schedulerEnabled:
               type: boolean
           required: [smtpConfigured, schedulerEnabled]
+    EmailReminderRunResult:
+      type: object
+      properties:
+        smtpConfigured:
+          type: boolean
+        considered:
+          type: integer
+          minimum: 0
+        sent:
+          type: integer
+          minimum: 0
+        failed:
+          type: integer
+          minimum: 0
+        skippedWithoutEmail:
+          type: integer
+          minimum: 0
+        skippedAlreadyHandled:
+          type: integer
+          minimum: 0
+      required:
+        - smtpConfigured
+        - considered
+        - sent
+        - failed
+        - skippedWithoutEmail
+        - skippedAlreadyHandled
     EmailReminderDelivery:
       type: object
       properties:

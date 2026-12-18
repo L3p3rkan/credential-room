@@ -7,6 +7,7 @@ import {
 import {
   GetEmailSettingsResponse,
   ListEmailReminderDeliveriesResponse,
+  RunEmailReminderCheckResponse,
   UpdateEmailSettingsBody,
   UpdateEmailSettingsResponse,
 } from "@workspace/api-zod";
@@ -15,6 +16,7 @@ import {
   isReminderSchedulerEnabled,
   isSmtpConfigured,
   listEmailReminderDeliveries,
+  sendDueCredentialEmails,
 } from "../lib/email-reminders";
 import { requireAdmin } from "../middlewares/admin-auth";
 
@@ -73,5 +75,10 @@ router.get(
     res.json(ListEmailReminderDeliveriesResponse.parse(deliveries));
   },
 );
+
+router.post("/settings/email/run", async (_req, res): Promise<void> => {
+  const result = await sendDueCredentialEmails();
+  res.json(RunEmailReminderCheckResponse.parse(result));
+});
 
 export default router;

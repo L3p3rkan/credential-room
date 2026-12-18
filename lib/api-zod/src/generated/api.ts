@@ -453,3 +453,28 @@ export const ListEmailReminderDeliveriesResponseItem = zod.object({
 export const ListEmailReminderDeliveriesResponse = zod.array(ListEmailReminderDeliveriesResponseItem)
 
 
+/**
+ * @summary Check credentials and send pending reminder emails
+ */
+export const runEmailReminderCheckResponseConsideredMin = 0;
+
+export const runEmailReminderCheckResponseSentMin = 0;
+
+export const runEmailReminderCheckResponseFailedMin = 0;
+
+export const runEmailReminderCheckResponseSkippedWithoutEmailMin = 0;
+
+export const runEmailReminderCheckResponseSkippedAlreadyHandledMin = 0;
+
+
+
+export const RunEmailReminderCheckResponse = zod.object({
+  "smtpConfigured": zod.boolean(),
+  "considered": zod.int().min(runEmailReminderCheckResponseConsideredMin),
+  "sent": zod.int().min(runEmailReminderCheckResponseSentMin),
+  "failed": zod.int().min(runEmailReminderCheckResponseFailedMin),
+  "skippedWithoutEmail": zod.int().min(runEmailReminderCheckResponseSkippedWithoutEmailMin),
+  "skippedAlreadyHandled": zod.int().min(runEmailReminderCheckResponseSkippedAlreadyHandledMin)
+})
+
+

@@ -32,6 +32,7 @@ import type {
   CredentialOrderInput,
   CredentialPdfExportInput,
   EmailReminderDelivery,
+  EmailReminderRunResult,
   EmailSettings,
   EmailTemplateSettingsInput,
   HealthStatus,
@@ -195,6 +196,13 @@ export function useHealthCheck<TData = Awaited<ReturnType<typeof healthCheck>>, 
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+
+
+
+
+
+
 export const getLoginUrl = () => {
 
 
@@ -361,6 +369,13 @@ export function useGetAuthStatus<TData = Awaited<ReturnType<typeof getAuthStatus
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+
+
+
+
+
+
 export const getLogoutUrl = () => {
 
 
@@ -527,6 +542,11 @@ export function useGetOverview<TData = Awaited<ReturnType<typeof getOverview>>, 
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+
+
+
+
 
 
 export const getListPeopleUrl = () => {
@@ -1959,4 +1979,76 @@ export function useListEmailReminderDeliveries<TData = Awaited<ReturnType<typeof
 
 
 
+
+export const getRunEmailReminderCheckUrl = () => {
+
+
+
+
+  return `/api/settings/email/run`
+}
+
+/**
+ * @summary Check credentials and send pending reminder emails
+ */
+export const runEmailReminderCheck = async ( options?: Parameters<typeof customFetch>[1]): Promise<EmailReminderRunResult> => {
+
+  return customFetch<EmailReminderRunResult>(getRunEmailReminderCheckUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getRunEmailReminderCheckMutationKey = () => ['runEmailReminderCheck'] as const;
+
+export const getRunEmailReminderCheckMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof runEmailReminderCheck>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof runEmailReminderCheck>>, TError,void, TContext> => {
+
+const mutationKey = getRunEmailReminderCheckMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof runEmailReminderCheck>>, void> = () => {
+
+
+          return  runEmailReminderCheck(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RunEmailReminderCheckMutationResult = NonNullable<Awaited<ReturnType<typeof runEmailReminderCheck>>>
+
+    export type RunEmailReminderCheckMutationError = ErrorType<unknown>
+
+
+    /** @summary Check credentials and send pending reminder emails */
+export const useRunEmailReminderCheck = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof runEmailReminderCheck>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof runEmailReminderCheck>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getRunEmailReminderCheckMutationOptions(options), queryClient);
+    }
 

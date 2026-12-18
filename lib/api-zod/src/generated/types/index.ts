@@ -17,6 +17,7 @@ export * from './credentialStatus';
 export * from './emailReminderDelivery';
 export * from './emailReminderDeliveryStage';
 export * from './emailReminderDeliveryState';
+export * from './emailReminderRunResult';
 export * from './emailSettings';
 export * from './emailTemplateSettingsInput';
 export * from './healthStatus';
